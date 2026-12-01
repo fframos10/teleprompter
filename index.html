@@ -82,7 +82,14 @@ input[type=range]{accent-color:var(--acc);width:110px;height:44px}
 :fullscreen .bar,:fullscreen .ed,:fullscreen .help{display:none}
 @media(max-width:820px){.main-area{flex-direction:column}.ed{width:auto;height:62vh;border-right:0;border-bottom:1px solid var(--line);overflow-y:auto}.ed textarea{min-height:160px}.lib .btn{font-size:13px;padding:0 9px}.help{display:none}}
 @media(max-width:600px){.bar h1 span{display:none}.btn{padding:0 11px}.stat{width:100%;order:9}input[type=range]{width:96px}}
-@media(max-height:520px){.bar{flex-wrap:nowrap;overflow-x:auto;padding-block:4px;scrollbar-width:none}.bar::-webkit-scrollbar{display:none}.btn{min-height:40px}.bar h1,.bar .grow{display:none}.stat{display:none}.opts{top:54px;max-height:calc(100% - 62px)}.main-area{flex-direction:row}.ed{width:42vw;height:auto;border-right:1px solid var(--line);border-bottom:0}}
+@media(max-height:520px) and (orientation:landscape){.bar{flex-wrap:nowrap;overflow-x:auto;padding-block:4px;scrollbar-width:none}.bar::-webkit-scrollbar{display:none}.btn{min-height:40px}.bar h1,.bar .grow{display:none}.stat{display:none}.opts{top:54px;max-height:calc(100% - 62px)}}
+#done{display:none}
+@media(max-width:820px),(max-height:520px) and (orientation:landscape){
+  .ed{width:100%!important;height:auto!important;flex:1;border:0!important;overflow-y:auto}
+  .ed:not([hidden])~.stage{display:none}
+  .ed textarea{min-height:200px}
+  #done{display:inline-flex;align-items:center}
+}
 @media(prefers-reduced-motion:reduce){.txt .w{transition:none}}
 </style>
 </head>
@@ -111,7 +118,7 @@ input[type=range]{accent-color:var(--acc);width:110px;height:44px}
 <div class="main-area">
   <aside class="ed" id="ed">
     <div class="lib">
-      <div class="row"><select id="pick" aria-label="Roteiros salvos"></select><button class="btn" id="nw">+ Novo</button></div>
+      <div class="row"><select id="pick" aria-label="Roteiros salvos"></select><button class="btn" id="nw">+ Novo</button><button class="btn main" id="done">✓ Pronto</button></div>
       <div class="row"><input type="text" id="nm" aria-label="Nome do roteiro" placeholder="Nome do roteiro"></div>
       <div class="row">
         <button class="btn" id="dl" title="Baixar como arquivo .txt">⤓ Baixar</button>
@@ -417,6 +424,7 @@ src.oninput=()=>{const r=cur();r.text=src.value;r.upd=Date.now();clearTimeout(sa
 $('pick').onchange=e=>openScript(e.target.value);
 $('nm').oninput=e=>{const r=cur();r.name=e.target.value;r.upd=Date.now();saveLib();const o=[...$('pick').options].find(o=>o.value===curId);if(o)o.textContent=r.name||'Sem nome'};
 $('nm').onchange=fillPick;
+$('done').onclick=()=>{document.activeElement&&document.activeElement.blur();st.ed=false;apply()};
 $('nw').onclick=()=>{const r={id:'r'+Date.now(),name:'Novo roteiro '+(lib.length+1),text:'',upd:Date.now()};lib.push(r);openScript(r.id);$('nm').select();};
 $('rm').onclick=()=>{$('conf').hidden=false};
 $('rmN').onclick=()=>{$('conf').hidden=true};
