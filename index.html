@@ -105,7 +105,7 @@ input[type=range]{accent-color:var(--acc);width:110px;height:44px}
   <span class="grow"></span>
   <span class="stat" id="stat"></span>
   <div class="opts" id="opts" hidden>
-    <div class="close"><span>Ajustes</span><button class="btn" id="optsX">✕ Fechar</button></div>
+    <div class="close"><span>Ajustes <small style="color:var(--mute);font-weight:400">· versão 18/12 (2)</small></span><button class="btn" id="optsX">✕ Fechar</button></div>
     <div class="ctl"><label for="spd">Velocidade</label><input type="range" id="spd" min="1" max="20" value="6"><output id="spdV">6</output></div>
     <div class="ctl"><label for="fs">Fonte</label><input type="range" id="fs" min="24" max="140" value="56"><output id="fsV">56</output></div>
     <div class="ctl"><label for="wd">Largura</label><input type="range" id="wd" min="40" max="100" value="90"><output id="wdV">90%</output></div>
@@ -301,7 +301,7 @@ function locate(){
       if(score>bestS){bestS=score;best=j}
     }
   }
-  if(best>=0&&best+1!==cursor){cursor=best+1;paint();stat()}
+  if(best>=0&&best+1!==cursor){cursor=best+1;chase=true;paint();stat()}
 }
 function onWords(text,isFinal){
   const ws=text.split(/\s+/).flatMap(pieces);
@@ -310,40 +310,43 @@ function onWords(text,isFinal){
   locate();
 }
 // acompanha suavemente a palavra atual
-let vLast=0,vPos=0,expTop=0,lastTop=0;
+let chase=false,vLast=0,vPos=0,expTop=0,lastTop=0;
 function follow(t){
-  if(!voiceOn)return;
+  if(!voiceOn){followOn=false;return}
   const dt=vLast?Math.min(.1,(t-vLast)/1000):0;vLast=t;
   const tk=toks[Math.min(cursor,toks.length-1)];
   if(userScroll||Math.abs(sc.scrollTop-expTop)>4){vPos=sc.scrollTop;expTop=sc.scrollTop}
-  else if(tk){
+  else if(tk&&chase){
     const r=tk.el.getBoundingClientRect(),sr=sc.getBoundingClientRect();
     const target=sc.scrollTop+(r.top-sr.top)+r.height/2-guideY();
-    vPos+= (target-vPos)*Math.min(1,dt*3.5);
-    sc.scrollTop=vPos;expTop=sc.scrollTop;
-  }
+    if(target<sc.scrollTop-sc.clientHeight*.8){chase=false}          // nunca volta sozinho para longe
+    else{
+      vPos+= (target-vPos)*Math.min(1,dt*3.5);
+      sc.scrollTop=vPos;expTop=sc.scrollTop;
+      if(Math.abs(target-sc.scrollTop)<2)chase=false;
+    }
+  }else{vPos=sc.scrollTop;expTop=sc.scrollTop}
   requestAnimationFrame(follow);
-}
-function setVoiceUI(state){
-  const b=$('voice');
-  voiceOn=state==='listening'||state==='starting';
-  document.body.classList.toggle('listen',voiceOn);
-  stage.classList.toggle('vmode',voiceOn||cursor>0);
-  b.textContent=state==='starting'?'🎤 Abrindo…':voiceOn?'■ Parar voz':'🎤 Seguir voz';
-  if(!voiceOn)$('heard').textContent='';
-  stat();
-}
-async function keepAwake(on){
-  try{if(on&&navigator.wakeLock)wake=await navigator.wakeLock.request('screen');else if(wake){await wake.release();wake=null}}catch(e){}
 }
 /* reconhecimento de voz do próprio navegador (Safari no iPhone, Chrome no Android) */
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-let rec=null,want=false,restarts=0;
-function makeRec(){
-  const r=new SR();
+let rec=null,want=false,gen=0,vState='idle',stateAt=0,lastHeard=0,fails=0,restartT=null;
+function killRec(){
+  if(!rec)return;
+  const r=rec;rec=null;
+  r.onstart=r.onresult=r.onerror=r.onend=null;   // a escuta antiga não interfere mais
+  try{r.abort()}catch(e){}
+}
+function startRec(){
+  // sempre uma escuta nova: reaproveitar a antiga é o que travava no Safari
+  clearTimeout(restartT);killRec();
+  const my=++gen,r=new SR();rec=r;
   r.lang='pt-BR';r.continuous=true;r.interimResults=true;r.maxAlternatives=1;
-  r.onstart=()=>{restarts=0;setVoiceUI('listening')};
+  r.onstart=()=>{if(my!==gen)return;fails=0;lastHeard=performance.now();setVoiceUI('listening')};
   r.onresult=e=>{
+    if(my!==gen)return;
+    lastHeard=performance.now();fails=0;
+    if(vState!=='listening')setVoiceUI('listening');
     let interim='';
     for(let i=e.resultIndex;i<e.results.length;i++){
       const t=e.results[i][0].transcript;
@@ -352,30 +355,58 @@ function makeRec(){
     if(interim)onWords(interim,false);
   };
   r.onerror=e=>{
+    if(my!==gen)return;
     if(e.error==='not-allowed'||e.error==='service-not-allowed'){want=false;
       $('note').textContent='O microfone ou o reconhecimento de voz foi bloqueado. No iPhone: Ajustes › Safari › Microfone = Permitir, e Ajustes › Geral › Teclado › Ativar Ditado.'}
     else if(e.error==='audio-capture'){want=false;$('note').textContent='Nenhum microfone encontrado.'}
     else if(e.error==='network'){$('note').textContent='Sem internet: o reconhecimento de voz precisa de conexão.'}
   };
   r.onend=()=>{
-    // o Safari encerra sozinho após silêncio: reinicia enquanto o usuário quiser
-    if(want&&restarts<50){restarts++;partial=[];try{r.start();return}catch(err){}}
-    want=false;setVoiceUI('idle');keepAwake(false);
+    if(my!==gen)return;
+    partial=[];
+    if(want){fails++;restartT=setTimeout(()=>{if(want)startRec()},fails>3?800:150);return}  // o Safari parou: religa
+    endVoice();
   };
-  return r;
+  try{r.start()}catch(e){if(want){fails++;restartT=setTimeout(()=>{if(want)startRec()},400)}}
+}
+// vigia: se a escuta ficar presa, abre outra sozinho
+setInterval(()=>{
+  if(!want)return;
+  const now=performance.now();
+  if(fails>8){want=false;killRec();endVoice();$('note').textContent='O microfone não respondeu. Toque em “Seguir voz” para tentar de novo.';return}
+  if(vState==='starting'&&now-stateAt>3000){fails++;startRec()}
+  else if(vState==='listening'&&now-lastHeard>8000){lastHeard=now;startRec()}
+},1000);
+let followOn=false;
+function ensureFollow(){if(!followOn){followOn=true;vPos=sc.scrollTop;vLast=0;requestAnimationFrame(follow)}}
+function setVoiceUI(state){
+  if(state!==vState){vState=state;stateAt=performance.now()}
+  const b=$('voice');
+  voiceOn=state==='listening'||state==='starting';
+  document.body.classList.toggle('listen',voiceOn);
+  stage.classList.toggle('vmode',voiceOn||cursor>0);
+  b.textContent=state==='starting'?'🎤 Abrindo…':voiceOn?'■ Parar voz':'🎤 Seguir voz';
+  if(!voiceOn)$('heard').textContent='';
+  if(voiceOn)ensureFollow();
+  stat();
+}
+function endVoice(){clearTimeout(restartT);setVoiceUI('idle');keepAwake(false)}
+async function keepAwake(on){
+  try{if(on&&navigator.wakeLock){if(!wake)wake=await navigator.wakeLock.request('screen')}else if(wake){await wake.release();wake=null}}catch(e){wake=null}
 }
 function startVoice(){
   if(!SR)return;
   if(playing||timer)stop();
   $('note').textContent='';
-  {const g=wordAtY(guideScreenY());if(g>=0&&Math.abs(g-cursor)>3)jumpTo(g)}
-  if(!rec)rec=makeRec();
+  {const g=wordAtY(guideScreenY());if(g>=0)jumpTo(g)}   // começa da linha que está na faixa
+  chase=false;heard=[];partial=[];fails=0;
   want=true;setVoiceUI('starting');
-  try{rec.start()}catch(e){}
-  vPos=sc.scrollTop;vLast=0;requestAnimationFrame(follow);keepAwake(true);
+  startRec();
+  keepAwake(true);
 }
-function stopVoice(){want=false;try{rec&&rec.stop()}catch(e){}keepAwake(false);setVoiceUI('idle')}
-$('voice').onclick=()=>{voiceOn?stopVoice():startVoice()};
+function stopVoice(){want=false;killRec();endVoice()}
+// tocar no botão: se está ouvindo, para; em qualquer outro caso, (re)começa do zero
+$('voice').onclick=()=>{vState==='listening'?stopVoice():startVoice()};
 const dict=SR?true:null;
 {
   const b=$('voice');
@@ -383,7 +414,11 @@ const dict=SR?true:null;
     $('note').textContent='Este navegador não tem reconhecimento de voz. No iPhone, abra no Safari; no Android, no Chrome.'}
   else{b.disabled=false;b.textContent='🎤 Seguir voz'}
   if(!document.documentElement.requestFullscreen&&!document.documentElement.webkitRequestFullscreen)$('full').hidden=true;
-  document.addEventListener('visibilitychange',()=>{if(document.hidden&&voiceOn){stopVoice();$('note').textContent='A escuta parou porque você saiu da página. Toque em “Seguir voz” para continuar.'}});
+  let resumeVoice=false;
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden){if(want){resumeVoice=true;want=false;killRec();endVoice()}}
+    else if(resumeVoice){resumeVoice=false;startVoice()}
+  });
 }
 
 /* ---------- voltar/avançar: toque numa palavra ou arraste a tela ---------- */
@@ -400,7 +435,7 @@ const guideScreenY=()=>sc.getBoundingClientRect().top+guideY();
 function jumpTo(i){
   if(i<0)return;
   if(!voiceOn&&!playing&&toks[i]){const r=toks[i].el.getBoundingClientRect(),sr=sc.getBoundingClientRect();sc.scrollTo({top:sc.scrollTop+(r.top-sr.top)+r.height/2-guideY(),behavior:'smooth'})}
-  cursor=i;heard=[];partial=[];repaintAll();
+  cursor=i;heard=[];partial=[];repaintAll();if(voiceOn)chase=true;
   stage.classList.add('vmode');
   $('heard').textContent='';stat();
 }
@@ -416,7 +451,8 @@ sc.addEventListener('scroll',()=>{
   clearTimeout(dragT);
   dragT=setTimeout(()=>{ // a tela parou: continua da linha que está na faixa-guia
     userScroll=false;
-    if(voiceOn||(cursor>0&&!playing))jumpTo(wordAtY(guideScreenY()));
+    if(!playing)jumpTo(wordAtY(guideScreenY()));
+    chase=false;
     vPos=sc.scrollTop;
   },450);
 });
