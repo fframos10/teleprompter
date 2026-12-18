@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Teleprompter</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
@@ -80,6 +80,14 @@ input[type=range]{accent-color:var(--acc);width:110px;height:44px}
 .help{position:absolute;right:12px;bottom:12px;font-size:13px;color:#777;background:rgba(0,0,0,.6);padding:6px 10px;border-radius:8px}
 .vmode .help{display:none}
 :fullscreen .bar,:fullscreen .ed,:fullscreen .help{display:none}
+body.focus .bar,body.focus .ed,body.focus .help{display:none}
+body.focus .main-area{padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+.fbar{display:none;position:absolute;left:50%;bottom:calc(12px + env(safe-area-inset-bottom));transform:translateX(-50%);gap:8px;padding:6px;border-radius:16px;background:rgba(20,20,24,.85);border:1px solid var(--line);opacity:.4;transition:opacity .3s;z-index:9}
+.fbar:hover,.fbar:focus-within,.fbar.show{opacity:1}
+.fbar .btn{min-height:44px;padding:0 12px;font-size:15px}
+body.focus .fbar{display:flex}
+body.focus .heard{bottom:calc(76px + env(safe-area-inset-bottom))}
+#mx[aria-pressed=true]{background:#3a3220;border-color:var(--acc);color:var(--acc)}
 @media(max-width:820px){.main-area{flex-direction:column}.ed{width:auto;height:62vh;border-right:0;border-bottom:1px solid var(--line);overflow-y:auto}.ed textarea{min-height:160px}.lib .btn{font-size:13px;padding:0 9px}.help{display:none}}
 @media(max-width:600px){.bar h1 span{display:none}.btn{padding:0 11px}.stat{width:100%;order:9}input[type=range]{width:96px}}
 @media(max-height:520px) and (orientation:landscape){.bar{flex-wrap:nowrap;overflow-x:auto;padding-block:4px;scrollbar-width:none}.bar::-webkit-scrollbar{display:none}.btn{min-height:40px}.bar h1,.bar .grow{display:none}.stat{display:none}.opts{top:54px;max-height:calc(100% - 62px)}}
@@ -90,6 +98,7 @@ input[type=range]{accent-color:var(--acc);width:110px;height:44px}
   .ed textarea{min-height:200px}
   #done{display:inline-flex;align-items:center}
 }
+@media(max-width:430px){.bar .lbl{display:none}.bar .btn{padding:0 12px}}
 @media(prefers-reduced-motion:reduce){.txt .w{transition:none}}
 </style>
 </head>
@@ -99,18 +108,18 @@ input[type=range]{accent-color:var(--acc);width:110px;height:44px}
   <button class="btn voice" id="voice" disabled>🎤 Carregando…</button>
   <button class="btn main" id="play">▶ Rolar</button>
   <button class="btn" id="reset" title="Voltar ao início">⟲</button>
-  <button class="btn" id="optsB" aria-pressed="false">⚙ Ajustes</button>
+  <button class="btn" id="optsB" aria-pressed="false" title="Ajustes">⚙<span class="lbl"> Ajustes</span></button>
   <button class="btn" id="edt" aria-pressed="true">✎ Texto</button>
-  <button class="btn" id="full" title="Tela cheia">⛶</button>
+  <button class="btn" id="mx" aria-pressed="false" title="Espelhar o texto (para usar com vidro/espelho)">⇋<span class="lbl"> Espelhar</span></button>
+  <button class="btn" id="full" title="Tela cheia">⛶<span class="lbl"> Tela cheia</span></button>
   <span class="grow"></span>
   <span class="stat" id="stat"></span>
   <div class="opts" id="opts" hidden>
-    <div class="close"><span>Ajustes <small style="color:var(--mute);font-weight:400">· versão 18/12 (2)</small></span><button class="btn" id="optsX">✕ Fechar</button></div>
+    <div class="close"><span>Ajustes <small style="color:var(--mute);font-weight:400">· versão 18/12 (3)</small></span><button class="btn" id="optsX">✕ Fechar</button></div>
     <div class="ctl"><label for="spd">Velocidade</label><input type="range" id="spd" min="1" max="20" value="6"><output id="spdV">6</output></div>
     <div class="ctl"><label for="fs">Fonte</label><input type="range" id="fs" min="24" max="140" value="56"><output id="fsV">56</output></div>
     <div class="ctl"><label for="wd">Largura</label><input type="range" id="wd" min="40" max="100" value="90"><output id="wdV">90%</output></div>
     <div class="ctl"><label for="gp">Guia</label><input type="range" id="gp" min="15" max="70" value="33"><output id="gpV">33%</output></div>
-    <button class="btn" id="mx" aria-pressed="false">⇋ Espelhar</button>
     <button class="btn" id="my" aria-pressed="false">⇅ Inverter</button>
     <button class="btn" id="cd" aria-pressed="true">3·2·1</button>
   </div>
@@ -141,6 +150,7 @@ input[type=range]{accent-color:var(--acc);width:110px;height:44px}
     <div class="count" id="count" hidden></div>
     <div class="prog" id="prog"></div>
     <div class="heard" id="heard"></div>
+    <div class="fbar" id="fbar"><button class="btn voice" id="fv">🎤</button><button class="btn main" id="fp">▶</button><button class="btn" id="fm" aria-pressed="false">⇋</button><button class="btn" id="fx">✕ Sair</button></div>
     <p class="note" id="note" title="Toque para fechar"></p>
     <div class="help">Espaço: rolar/pausar · ↑↓ velocidade · ←→ fonte · V: voz · Home: início</div>
   </main>
@@ -413,7 +423,6 @@ const dict=SR?true:null;
   if(!SR){b.textContent='🎤 Voz indisponível';b.disabled=true;
     $('note').textContent='Este navegador não tem reconhecimento de voz. No iPhone, abra no Safari; no Android, no Chrome.'}
   else{b.disabled=false;b.textContent='🎤 Seguir voz'}
-  if(!document.documentElement.requestFullscreen&&!document.documentElement.webkitRequestFullscreen)$('full').hidden=true;
   let resumeVoice=false;
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden){if(want){resumeVoice=true;want=false;killRec();endVoice()}}
@@ -465,11 +474,32 @@ sc.addEventListener('click',e=>{
 });
 
 /* ---------- controles ---------- */
-function fullscreen(){
-  const el=document.documentElement;
-  try{if(document.fullscreenElement)document.exitFullscreen();else (el.requestFullscreen||el.webkitRequestFullscreen).call(el)?.catch?.(()=>{})}catch(e){}
+function fullscreen(on){
+  // modo tela cheia: esconde tudo e deixa só o texto; usa a tela cheia do navegador quando ele permite
+  const el=document.documentElement,goOn=typeof on==='boolean'?on:!document.body.classList.contains('focus');
+  document.body.classList.toggle('focus',goOn);
+  if(goOn&&st.ed){st.ed=false;apply()}
+  try{
+    if(goOn&&!document.fullscreenElement&&(el.requestFullscreen||el.webkitRequestFullscreen))(el.requestFullscreen||el.webkitRequestFullscreen).call(el)?.catch?.(()=>{});
+    if(!goOn&&document.fullscreenElement)document.exitFullscreen()?.catch?.(()=>{});
+  }catch(e){}
+  flashF();
 }
-$('play').onclick=toggle;$('reset').onclick=reset;$('full').onclick=fullscreen;
+document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement&&document.body.classList.contains('focus'))fullscreen(false)});
+let fT=null;function flashF(){const f=$('fbar');f.classList.add('show');clearTimeout(fT);fT=setTimeout(()=>f.classList.remove('show'),2500)}
+function syncF(){
+  const v=$('voice').textContent;$('fv').textContent=v.includes('Parar')?'■ Parar':v.includes('Abrindo')?'🎤 …':'🎤 Voz';$('fv').disabled=$('voice').disabled;
+  $('fp').textContent=$('play').textContent.includes('Pausar')?'❚❚':'▶';
+  $('fm').setAttribute('aria-pressed',$('mx').getAttribute('aria-pressed'));
+}
+const fmo=new MutationObserver(syncF);
+for(const id of ['voice','play','mx'])fmo.observe($(id),{childList:true,characterData:true,subtree:true,attributes:true});
+$('fv').onclick=()=>{$('voice').click();flashF()};
+$('fp').onclick=()=>{$('play').click();flashF()};
+$('fm').onclick=()=>{$('mx').click();flashF()};
+$('fx').onclick=()=>fullscreen(false);
+stage.addEventListener('pointerdown',()=>{if(document.body.classList.contains('focus'))flashF()});
+$('play').onclick=toggle;$('reset').onclick=reset;$('full').onclick=()=>fullscreen();
 const showOpts=v=>{$('opts').hidden=!v;$('optsB').setAttribute('aria-pressed',v)};
 $('optsB').onclick=()=>showOpts($('opts').hidden);
 $('optsX').onclick=()=>showOpts(false);
@@ -514,9 +544,10 @@ document.addEventListener('keydown',e=>{
   else if(k==='ArrowLeft'){st.fs=Math.max(24,st.fs-4);apply()}
   else if(k==='Home'){e.preventDefault();reset()}
   else if(k==='f'||k==='F')fullscreen();
+  else if(k==='Escape'&&document.body.classList.contains('focus'))fullscreen(false);
 });
 const ro=new ResizeObserver(()=>{placeGuide();stat()});ro.observe(stage);
-render();apply();
+render();apply();syncF();
 }
 </script>
 </body>
