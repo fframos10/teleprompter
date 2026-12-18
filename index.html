@@ -179,7 +179,10 @@ function openScript(id){curId=id;src.value=cur().text;saveLib();fillPick();reset
 src.value=cur().text;
 const save=()=>store.set('tp-cfg2',JSON.stringify(st));
 const esc=s=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const norm=w=>w.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]/g,'');
+const NUM={'0':'zero','1':'um','2':'dois','3':'tres','4':'quatro','5':'cinco','6':'seis','7':'sete','8':'oito','9':'nove','10':'dez','11':'onze','12':'doze','uma':'um','duas':'dois'};
+const norm0=w=>w.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'');
+const norm=w=>{const n=norm0(w);return NUM[n]||n};
+const pieces=w=>w.split(/[-–—\/]+/).map(norm).filter(Boolean);
 
 /* ---------- texto ---------- */
 let toks=[];   // {n: palavra normalizada, el: span}
@@ -191,7 +194,12 @@ function render(){
     if(/^\s+$/.test(part))return part.includes('\n')?'<br>':' ';
     return norm(part)?`<span class="w" data-i="${i++}">${esc(part)}</span>`:esc(part);
   }).join('')+'</p>').join(''):'<p style="color:#555">Escreva seu texto no painel “Texto”.</p>';
-  toks=[...txt.querySelectorAll('.w')].map(el=>({n:norm(el.textContent),el}));
+  toks=[];
+  for(const el of txt.querySelectorAll('.w')){
+    const ps=pieces(el.textContent);const first=toks.length,last=first+Math.max(1,ps.length)-1;
+    (ps.length?ps:[norm(el.textContent)]).forEach(n=>toks.push({n,el,first,last}));
+    el.dataset.t=first;
+  }
   cursor=Math.min(cursor,toks.length);paint(0);stat();
 }
 let painted=0;
@@ -199,12 +207,12 @@ function paint(){
   // marca lidas / atual
   const lo=Math.min(painted,cursor)-1,hi=Math.max(painted,cursor)+1;
   for(let i=Math.max(0,lo);i<=Math.min(toks.length-1,hi);i++){
-    toks[i].el.classList.toggle('done',i<cursor);
-    toks[i].el.classList.toggle('cur',i===cursor);
+    const t=toks[i];t.el.classList.toggle('done',t.last<cursor);
+    t.el.classList.toggle('cur',t.first<=cursor&&cursor<=t.last);
   }
   painted=cursor;
 }
-function repaintAll(){toks.forEach((t,i)=>{t.el.classList.toggle('done',i<cursor);t.el.classList.toggle('cur',i===cursor)});painted=cursor}
+function repaintAll(){toks.forEach(t=>{t.el.classList.toggle('done',t.last<cursor);t.el.classList.toggle('cur',t.first<=cursor&&cursor<=t.last)});painted=cursor}
 
 /* ---------- layout ---------- */
 function apply(){
@@ -213,8 +221,9 @@ function apply(){
   stage.classList.toggle('mx',st.mx);stage.classList.toggle('my',st.my);
   $('mx').setAttribute('aria-pressed',st.mx);$('my').setAttribute('aria-pressed',st.my);
   $('cd').setAttribute('aria-pressed',st.cd);$('edt').setAttribute('aria-pressed',st.ed);
-  $('ed').hidden=!st.ed;
+  const keep=lastTop;$('ed').hidden=!st.ed;
   placeGuide();stat();save();
+  requestAnimationFrame(()=>{if(sc.clientHeight>0&&Math.abs(sc.scrollTop-keep)>4){sc.scrollTop=keep;pos=vPos=expTop=keep}});
 }
 const guideY=()=>stage.clientHeight*st.gp/100;
 function placeGuide(){
@@ -238,11 +247,13 @@ let playing=false,last=0,pos=0,timer=null;
 function frame(t){
   if(!playing)return;
   const dt=last?(t-last)/1000:0;last=t;
-  pos+=pxs()*dt;sc.scrollTop=pos;
+  if(userScroll||Math.abs(sc.scrollTop-expTop)>4){pos=sc.scrollTop}   // o usuário mexeu: segue dali
+  else{pos+=pxs()*dt;sc.scrollTop=pos}
+  expTop=sc.scrollTop;
   if(sc.scrollTop>=sc.scrollHeight-sc.clientHeight-1)stop();
   stat();requestAnimationFrame(frame);
 }
-function go(){playing=true;last=0;pos=sc.scrollTop;document.body.classList.add('on');$('play').textContent='❚❚ Pausar';requestAnimationFrame(frame)}
+function go(){playing=true;last=0;pos=expTop=sc.scrollTop;document.body.classList.add('on');$('play').textContent='❚❚ Pausar';requestAnimationFrame(frame)}
 function stop(){playing=false;clearInterval(timer);timer=null;$('count').hidden=true;document.body.classList.remove('on');$('play').textContent='▶ Rolar'}
 function toggle(){
   if(voiceOn)stopVoice();
@@ -268,40 +279,48 @@ function sim(a,b){
   return lev(a,b)<=(Math.min(a.length,b.length)>=6?2:1);
 }
 function locate(){
-  const sp=heard.concat(partial);if(!sp.length||!toks.length)return;
-  const K=Math.min(5,sp.length),tail=sp.slice(-K),lastW=tail[K-1];
+  const sp=heard.concat(partial).slice(-8);if(!sp.length||!toks.length)return;
   let best=-1,bestS=0;
-  const from=Math.max(0,cursor-4),to=Math.min(toks.length-1,cursor+30);
+  const from=Math.max(0,cursor-15),to=Math.min(toks.length-1,cursor+40);
   for(let j=from;j<=to;j++){
-    if(!sim(lastW,toks[j].n))continue;
-    let s=1;
-    for(let t=0;t<K-1;t++){const idx=j-(K-1-t);if(idx>=0&&sim(tail[t],toks[idx].n))s++}
-    const need=K>=3?2:1;
-    if(s<need)continue;
-    if(need===1&&j>cursor+3)continue; // palavra solta só vale perto
-    const score=s-Math.abs(j-cursor)*0.03;
-    if(score>bestS){bestS=score;best=j}
+    for(let e=0;e<3&&e<sp.length;e++){           // âncora: uma das 3 últimas palavras faladas
+      const k0=sp.length-1-e;
+      if(!sim(sp[k0],toks[j].n))continue;
+      let m=1,i=j-1,k=k0-1,steps=0;              // volta comparando, permitindo pular 1 palavra
+      while(i>=0&&k>=0&&steps<10){
+        steps++;
+        if(sim(sp[k],toks[i].n)){m++;i--;k--}
+        else if(k>0&&sim(sp[k-1],toks[i].n)){k--}
+        else if(i>0&&sim(sp[k],toks[i-1].n)){i--}
+        else{i--;k--}
+      }
+      const d=j-cursor;
+      if(m<2&&!(d>=-1&&d<=2&&toks[j].n.length>=4))continue; // palavra solta só vale bem perto
+      if(d<-2&&m<3)continue;                     // voltar exige mais certeza
+      const score=m-e*0.4-Math.abs(d)*0.02;
+      if(score>bestS){bestS=score;best=j}
+    }
   }
   if(best>=0&&best+1!==cursor){cursor=best+1;paint();stat()}
 }
 function onWords(text,isFinal){
-  const ws=text.split(/\s+/).map(norm).filter(Boolean);
+  const ws=text.split(/\s+/).flatMap(pieces);
   if(isFinal){heard=heard.concat(ws).slice(-20);partial=[]}else partial=ws;
   $('heard').textContent=heard.slice(-4).join(' ')+(partial.length?' '+partial.slice(-6).join(' '):'');
   locate();
 }
 // acompanha suavemente a palavra atual
-let vLast=0,vPos=0;
+let vLast=0,vPos=0,expTop=0,lastTop=0;
 function follow(t){
   if(!voiceOn)return;
   const dt=vLast?Math.min(.1,(t-vLast)/1000):0;vLast=t;
   const tk=toks[Math.min(cursor,toks.length-1)];
-  if(userScroll){vPos=sc.scrollTop}
+  if(userScroll||Math.abs(sc.scrollTop-expTop)>4){vPos=sc.scrollTop;expTop=sc.scrollTop}
   else if(tk){
     const r=tk.el.getBoundingClientRect(),sr=sc.getBoundingClientRect();
     const target=sc.scrollTop+(r.top-sr.top)+r.height/2-guideY();
     vPos+= (target-vPos)*Math.min(1,dt*3.5);
-    sc.scrollTop=vPos;
+    sc.scrollTop=vPos;expTop=sc.scrollTop;
   }
   requestAnimationFrame(follow);
 }
@@ -380,6 +399,7 @@ function wordAtY(y){ // primeira palavra da linha mais próxima da altura y (coo
 const guideScreenY=()=>sc.getBoundingClientRect().top+guideY();
 function jumpTo(i){
   if(i<0)return;
+  if(!voiceOn&&!playing&&toks[i]){const r=toks[i].el.getBoundingClientRect(),sr=sc.getBoundingClientRect();sc.scrollTo({top:sc.scrollTop+(r.top-sr.top)+r.height/2-guideY(),behavior:'smooth'})}
   cursor=i;heard=[];partial=[];repaintAll();
   stage.classList.add('vmode');
   $('heard').textContent='';stat();
@@ -389,11 +409,14 @@ sc.addEventListener('touchstart',e=>{userScroll=true;moved=false;touchY=e.touche
 sc.addEventListener('touchmove',e=>{if(Math.abs(e.touches[0].clientY-touchY)>8)moved=true},{passive:true});
 sc.addEventListener('wheel',()=>{userScroll=true;moved=true},{passive:true});
 sc.addEventListener('scroll',()=>{
+  if(sc.clientHeight>0)lastTop=sc.scrollTop;
+  if((voiceOn||playing)&&Math.abs(sc.scrollTop-expTop)>4){userScroll=true;moved=true}
+  if(playing){pos=sc.scrollTop;expTop=sc.scrollTop}
   if(!userScroll||!moved)return;
   clearTimeout(dragT);
   dragT=setTimeout(()=>{ // a tela parou: continua da linha que está na faixa-guia
     userScroll=false;
-    if(voiceOn||cursor>0)jumpTo(wordAtY(guideScreenY()));
+    if(voiceOn||(cursor>0&&!playing))jumpTo(wordAtY(guideScreenY()));
     vPos=sc.scrollTop;
   },450);
 });
@@ -402,7 +425,7 @@ sc.addEventListener('touchend',()=>{if(!moved)userScroll=false},{passive:true});
 sc.addEventListener('click',e=>{
   if(playing||timer){if(document.fullscreenElement)toggle();return}
   const w=e.target.closest('.w');
-  jumpTo(w?+w.dataset.i:wordAtY(e.clientY));
+  jumpTo(w?+w.dataset.t:wordAtY(e.clientY));
 });
 
 /* ---------- controles ---------- */
